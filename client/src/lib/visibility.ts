@@ -5,19 +5,44 @@ export interface VisibilityWindow {
   onFocusChanged(cb: () => void): Promise<() => void>;
 }
 
+/**
+ * 桌面版窗口被别的窗口盖住多久才算看不见。WebKit（macOS）和 WebView2 把被完全遮挡也报成 document.hidden，
+ * 切到别的程序打几个字就回来也会暂停画面，回来时被控端要重建采集和编码器、等关键帧，画面黑一下。
+ * 最小化照旧马上暂停；网页版（没有原生窗口）照旧跟着 document.hidden
+ */
+export const OCCLUDED_GRACE_MS = 60_000;
+
 /** 主窗口和每个弹出窗口单独观察。失焦不表示看不见，只用来重新询问系统。 */
 export function watchVisibility(
   doc: Document,
   changed: (hidden: boolean) => void,
   native?: Promise<VisibilityWindow | null>,
+  graceMs = OCCLUDED_GRACE_MS,
 ): () => void {
   const abort = new AbortController();
   const { signal } = abort;
   let last: boolean | undefined;
   let minimized = false;
+  /** 有原生窗口（桌面版）：遮挡要持续 graceMs 才算看不见 */
+  let desktop = false;
+  let occludedLong = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   const sync = () => {
-    const hidden = doc.hidden || minimized;
-    if (hidden === last || signal.aborted) return;
+    if (signal.aborted) return;
+    if (!doc.hidden) {
+      clearTimeout(timer);
+      timer = undefined;
+      occludedLong = false;
+    } else if (desktop && !occludedLong && timer === undefined) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        occludedLong = true;
+        sync();
+      }, graceMs);
+    }
+    const hidden = minimized || (doc.hidden && (!desktop || occludedLong));
+    if (hidden === last) return;
     last = hidden;
     changed(hidden);
   };
@@ -27,6 +52,7 @@ export function watchVisibility(
   // 先注册再查初值，避免注册期间窗口已经还原；只采用最后一次查询的结果。
   void native?.then(async (w) => {
     if (!w || signal.aborted) return;
+    desktop = true;
     let generation = 0;
     const check = () => {
       const id = ++generation;

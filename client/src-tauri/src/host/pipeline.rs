@@ -197,8 +197,15 @@ fn drop_encoder(enc: &mut Option<Encoder>) {
     }
 }
 
-/// GPU 零拷贝编码失败过（见 `run` 里编码失败的处理）：这个进程里之后的编码器都用内存里的画面
-static GPU_ENCODING_BROKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// GPU 零拷贝编码失败过（见 `run` 里编码失败的处理）：这个进程里之后的编码器都用内存里的画面。
+/// 环境变量 `AIRHAND_GPU_ENCODE=0` 时一开始就不用（已知驱动会卡死的机器，连第一次也省掉）
+static GPU_ENCODING_BROKEN: std::sync::LazyLock<std::sync::atomic::AtomicBool> = std::sync::LazyLock::new(|| {
+    let off = std::env::var("AIRHAND_GPU_ENCODE").is_ok_and(|v| v.trim() == "0");
+    if off {
+        info!("GPU zero-copy encoding disabled by AIRHAND_GPU_ENCODE=0");
+    }
+    std::sync::atomic::AtomicBool::new(off)
+});
 
 fn run(
     ctrl: Arc<Ctrl>,
