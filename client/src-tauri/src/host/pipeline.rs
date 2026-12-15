@@ -197,6 +197,9 @@ fn drop_encoder(enc: &mut Option<Encoder>) {
     }
 }
 
+/// GPU 零拷贝编码失败过（见 `run` 里编码失败的处理）：这个进程里之后的编码器都用内存里的画面
+static GPU_ENCODING_BROKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn run(
     ctrl: Arc<Ctrl>,
     stream: u8,
@@ -391,7 +394,7 @@ fn run(
                 &settings,
                 ctrl.flow.bitrate_kbps(),
                 hw_failures < 3,
-                gpu_failures < 2,
+                gpu_failures < 2 && !GPU_ENCODING_BROKEN.load(Ordering::Relaxed),
             ) {
                 Ok(e) => {
                     let mut info = e.info().clone();
@@ -497,6 +500,12 @@ fn run(
                 );
                 if e.uses_gpu() {
                     gpu_failures += 1;
+                    // 有的驱动（例如 Boot Camp 里 2021 年的 AMD Radeon Pro）GPU 零拷贝编码会卡死，
+                    // 关掉、重建编码器各要十几秒，画面这么久没有。管线常常重建（暂停 / 恢复、换画质、重连），
+                    // 只按管线计数的话每条新管线都要再卡上两次：失败一次就在这个进程里不再用 GPU 零拷贝
+                    if !GPU_ENCODING_BROKEN.swap(true, Ordering::Relaxed) {
+                        warn!("GPU zero-copy encoding failed; using system-memory frames until Airhand restarts");
+                    }
                 } else if e.info().hardware {
                     hw_failures += 1;
                 }
