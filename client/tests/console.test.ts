@@ -7,6 +7,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { ACK_INTERVAL_MS, AckCoalescer, ackMessage } from "../src/lib/ack.ts";
 import { AvSync } from "../src/lib/avsync.ts";
 import * as media from "../src/lib/media.ts";
+import { REPAINT_MS } from "../src/lib/video.ts";
 
 /** 去掉 import / export 和类型，放进沙箱里跑 */
 function load(file: string, sandbox: object, exports: string[]) {
@@ -162,7 +163,7 @@ function workerHarness() {
     self, console, JSON, performance, setTimeout, clearTimeout,
     setInterval: () => 0,
     WebSocket: FakeSocket,
-    AckCoalescer, ackMessage, AvSync, media,
+    AckCoalescer, ackMessage, AvSync, media, REPAINT_MS,
     AudioStream: class { push() {} reset() {} setPort() {} setExtraDelay() {} },
     // 麦克风的编码器：测试直接拿它的输出回调，当作编好了一包
     MicEncoder: class {
@@ -183,6 +184,7 @@ function workerHarness() {
       reset() { this.resets++; }
       dispose() { this.disposed++; }
       setLayout(area: unknown, level: unknown) { this.layouts.push([area, level]); }
+      repaintIfIdle() {}
       flush() {}
     },
   };

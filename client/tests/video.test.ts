@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { VideoPlayer } from "../src/lib/video.ts";
+import { REPAINT_MS, VideoPlayer } from "../src/lib/video.ts";
 
 test("decoder configure errors recover; late output is closed without drawing", () => {
   const previous = (globalThis as any).VideoDecoder;
@@ -147,5 +147,54 @@ test("画面增强：canvas 变成显示的大小、用最后一帧马上重画�
     player.dispose();
     (globalThis as any).VideoDecoder = previous;
     (globalThis as any).EncodedVideoChunk = chunks;
+  }
+});
+
+test("画面静止时隔 REPAINT_MS 用最后一帧重画（WebKit 会丢掉一阵子没画的 canvas）；有新帧就不用；放掉之后不再画", () => {
+  type Options = ConstructorParameters<typeof VideoPlayer>[0];
+  // 测试替身：只换掉 VideoDecoder / EncodedVideoChunk 这两个全局
+  const g = globalThis as unknown as Record<string, unknown>;
+  const previous = g.VideoDecoder;
+  const chunks = g.EncodedVideoChunk;
+  const decoders: { callbacks: { output(f: VideoFrame): void } }[] = [];
+  g.VideoDecoder = class {
+    state = "unconfigured";
+    decodeQueueSize = 0;
+    callbacks: { output(f: VideoFrame): void };
+    constructor(callbacks: { output(f: VideoFrame): void }) { this.callbacks = callbacks; decoders.push(this); }
+    configure() { this.state = "configured"; }
+    close() { this.state = "closed"; }
+    decode() {}
+  };
+  g.EncodedVideoChunk = class { constructor(_: unknown) {} };
+  const drawn: unknown[] = [];
+  // 替身只实现 VideoPlayer 用到的成员
+  const player = new VideoPlayer({
+    canvas: { width: 0, height: 0 } as unknown as Options["canvas"],
+    ctx: { drawImage: (f: unknown) => drawn.push(f) } as unknown as Options["ctx"],
+    sync: { onVideo: (_h: number, now: number) => now } as unknown as Options["sync"],
+    requestKeyframe() {}, unsupported() {}, recovered() {}, resized() {},
+  });
+  const frame = { timestamp: 1, displayWidth: 64, displayHeight: 36, close() {} } as unknown as VideoFrame;
+  try {
+    player.repaintIfIdle(performance.now() + REPAINT_MS * 10);
+    assert.equal(drawn.length, 0, "还没有画面：没东西可画");
+    player.push({ seq: 1, key: true, codec: "h264", width: 64, height: 36, captureUs: 0 }, new Uint8Array(1));
+    decoders[0].callbacks.output(frame);
+    const t = performance.now();
+    assert.equal(drawn.length, 1);
+    player.repaintIfIdle(t + REPAINT_MS / 2);
+    assert.equal(drawn.length, 1, "刚画过不重画");
+    player.repaintIfIdle(t + REPAINT_MS);
+    assert.deepEqual(drawn, [frame, frame], "静止了：用最后一帧重画");
+    player.repaintIfIdle(performance.now() + REPAINT_MS / 2);
+    assert.equal(drawn.length, 2, "重画也算画过");
+    player.dispose();
+    player.repaintIfIdle(t + REPAINT_MS * 10);
+    assert.equal(drawn.length, 2);
+  } finally {
+    player.dispose();
+    g.VideoDecoder = previous;
+    g.EncodedVideoChunk = chunks;
   }
 });

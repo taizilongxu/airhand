@@ -33,6 +33,8 @@ interface VideoOptions {
 }
 const MAX_QUEUED = 120;
 const MAX_BYTES = 32 * 1024 * 1024;
+/** 画面静止时用最后一帧重画的间隔，见 VideoPlayer.repaintIfIdle */
+export const REPAINT_MS = 500;
 export class VideoPlayer {
   decodeAvg = 0;
   private options: VideoOptions;
@@ -51,6 +53,8 @@ export class VideoPlayer {
   /** 最后画的一帧（重画用） */
   private last: VideoFrame | null = null;
   private frameW = 0;
+  /** 上一次画 canvas 的时刻（performance.now），见 repaintIfIdle */
+  private paintedAt = 0;
   private frameH = 0;
   /** 显示区域（设备像素；null = 1:1 显示）和增强的强度，见 setLayout */
   private area: Area | null = null;
@@ -89,6 +93,14 @@ export class VideoPlayer {
     this.area = area ? { w: area.w, h: area.h } : null;
     this.level = level;
     if (this.last) this.render(this.last);
+  }
+
+  /**
+   * 画面静止（被控端不再发帧）时隔 REPAINT_MS 用最后一帧重画一次：macOS 的 WebKit 在窗口没有焦点、
+   * canvas 一阵子没画时会丢掉 OffscreenCanvas 显示的内容，只剩底色，要等下一帧才回来
+   */
+  repaintIfIdle(now = performance.now()) {
+    if (this.last && now - this.paintedAt >= REPAINT_MS) this.render(this.last);
   }
 
   /** 一个画面包：头 + 码流（见 media.ts） */
@@ -242,6 +254,7 @@ export class VideoPlayer {
     const { canvas, ctx } = this.options;
     const fw = frame.displayWidth;
     const fh = frame.displayHeight;
+    this.paintedAt = performance.now();
     const plan = renderPlan(fw, fh, this.area, this.level);
     // 先增强（失败了 canvas 还没动过）；改 canvas 的大小会清空它，所以紧接着就画
     const enhanced = plan.enhance && !this.enhanceBroken

@@ -13,7 +13,7 @@ import { AvSync, type AvSyncStats } from "./avsync";
 import type { Area, EnhanceLevel } from "./enhance";
 import * as media from "./media";
 import { MicEncoder } from "./mic-encoder";
-import { VideoPlayer } from "./video";
+import { REPAINT_MS, VideoPlayer } from "./video";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -389,3 +389,8 @@ setInterval(() => {
     if (v.chan) post({ t: "stats", id: v.id, decodeMs: v.decodeMs, sync: v.sync.stats() });
   }
 }, STATS_MS);
+
+setInterval(() => {
+  const now = performance.now();
+  for (const v of views.values()) for (const s of v.screens.values()) s.video.repaintIfIdle(now);
+}, REPAINT_MS);
