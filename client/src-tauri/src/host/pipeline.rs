@@ -207,6 +207,15 @@ static GPU_ENCODING_BROKEN: std::sync::LazyLock<std::sync::atomic::AtomicBool> =
     std::sync::atomic::AtomicBool::new(off)
 });
 
+/// 环境变量 `AIRHAND_HW_ENCODE=0`：不用硬件编码器，只用 OpenH264（硬件编码器卡死、出错画面的机器）
+static HW_ENCODING_OFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    let off = std::env::var("AIRHAND_HW_ENCODE").is_ok_and(|v| v.trim() == "0");
+    if off {
+        info!("hardware encoding disabled by AIRHAND_HW_ENCODE=0, using OpenH264");
+    }
+    off
+});
+
 fn run(
     ctrl: Arc<Ctrl>,
     stream: u8,
@@ -400,7 +409,7 @@ fn run(
                 &frame,
                 &settings,
                 ctrl.flow.bitrate_kbps(),
-                hw_failures < 3,
+                hw_failures < 3 && !*HW_ENCODING_OFF,
                 gpu_failures < 2 && !GPU_ENCODING_BROKEN.load(Ordering::Relaxed),
             ) {
                 Ok(e) => {
