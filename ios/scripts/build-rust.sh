@@ -23,7 +23,8 @@ build() {
   [ "$PROFILE" = "release" ] && flag="--release"
   (cd "$HERE/native" && cargo build $flag --lib --target "$target")
   mkdir -p "$HERE/build/rust/$out"
-  cp "$HERE/native/target/$target/$PROFILE/libairhand_ios.a" "$HERE/build/rust/$out/libairhand_ios.a"
+  # CARGO_TARGET_DIR 可以把编译缓存放到别处（每次都从干净的源码目录构建时复用）
+  cp "${CARGO_TARGET_DIR:-$HERE/native/target}/$target/$PROFILE/libairhand_ios.a" "$HERE/build/rust/$out/libairhand_ios.a"
 }
 
 case "$PLATFORM" in

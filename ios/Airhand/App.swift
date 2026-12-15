@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+// 嵌进别的应用（AIRHAND_EMBEDDED，比如作为框架放进另一个 App）时，入口和场景由那个应用提供
+#if !AIRHAND_EMBEDDED
 @main
 struct AirhandApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
@@ -32,6 +34,7 @@ struct AirhandApp: App {
         }
     }
 }
+#endif
 
 enum BackgroundTask {
     private static var id: UIBackgroundTaskIdentifier = .invalid
