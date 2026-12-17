@@ -82,10 +82,15 @@ fn blank() -> Url {
 
 /// `about:blank#popout-xxx` 里的 label（只允许小写字母、数字和 -，不太长）
 fn label_of(url: &Url) -> Option<String> {
-    if url.scheme() != "about" || url.path() != "blank" {
+    if url.scheme() != "about" {
         return None;
     }
-    let label = url.fragment()?;
+    // macOS 上的 WebKit（26.6 见过）交给 on_new_window 的网址把 # 编码成了 %23：`about:blank%23popout-xxx`
+    let label = match (url.path(), url.fragment()) {
+        ("blank", Some(fragment)) => fragment,
+        (path, None) => path.strip_prefix("blank%23")?,
+        _ => return None,
+    };
     let rest = label.strip_prefix(PREFIX)?;
     let ok = !rest.is_empty()
         && label.len() <= 64
@@ -177,6 +182,13 @@ mod tests {
         assert_eq!(label("about:blank#popout-A"), None);
         assert_eq!(label("about:blank#popout-a/b"), None);
         assert_eq!(label("https://example.com/#popout-a"), None);
+        assert_eq!(
+            label("about:blank%23popout-mxqdgdvj-0").as_deref(),
+            Some("popout-mxqdgdvj-0")
+        );
+        assert_eq!(label("about:blank%23main"), None);
+        assert_eq!(label("about:blank%23popout-a%2Fb"), None);
+        assert_eq!(label("about:other#popout-a"), None);
         assert_eq!(
             label(&format!("about:blank#popout-{}", "a".repeat(64))),
             None

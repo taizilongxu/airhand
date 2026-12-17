@@ -117,7 +117,9 @@ export class Popout {
       if (this.closed) return;
       let ok = false;
       try {
-        ok = this.win.location.href.endsWith(`#${this.label}`) && this.win.document.readyState === "complete";
+        // macOS 的 WebKit 可能把网址里的 # 编码成 %23 再导航（见 src-tauri/src/popout.rs 的 label_of）
+        const href = this.win.location.href;
+        ok = (href.endsWith(`#${this.label}`) || href.endsWith(`%23${this.label}`)) && this.win.document.readyState === "complete";
       } catch {
         // 还没好
       }
